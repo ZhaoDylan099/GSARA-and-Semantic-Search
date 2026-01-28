@@ -14,13 +14,13 @@ from sklearn.metrics.pairwise import cosine_similarity
 from pgvector.psycopg2 import register_vector
 from gpt4all import GPT4All
 
-llm_model = GPT4All("Meta-Llama-3-8B-Instruct.Q4_0.gguf", device = "cuda")
+llm_model = GPT4All("Meta-Llama-3-8B-Instruct.Q4_0.gguf", device = "cpu")
 
 
 model_st = SentenceTransformer("all-MiniLM-L6-v2")
 
 
-VIDEO_URL = "http://localhost/newburgheights_dash_video.mp4"
+VIDEO_URL = "https://ghhlab.case.edu/ghhlcore/svgmedia/newburgheights_dash_video.mp4"
 CSV_FILE  = "newburgheights_dash_video_gps.csv"
 NARRATIVE_FILE = "newburgheights_dash_video_narrative.csv"
 
@@ -41,7 +41,7 @@ sd.default.device = (1, 3)
 print(sd.query_devices())
 
 # Adjust for your database configurations
-conn = psycopg2.connect("dbname=GIS_Video_Geotagging user=postgres password=123123 host=localhost")
+conn = psycopg2.connect('postgresql://dylan:spatialexplorer@ghhlibrary/svgdb')
 
 register_vector(conn)
 cur = conn.cursor()
@@ -234,6 +234,49 @@ def clear_search(event):
 clear_plot_button.on_click(clear_search)
 
 # ---------- Audio Recording ---------
+
+all_devices_df = pd.DataFrame(sd.query_devices())
+
+input_devices = all_devices_df[all_devices_df["max_input_channels"] > 0].copy()
+output_devices = all_devices_df[all_devices_df["max_output_channels"] > 0].copy()
+
+input_devices["Current"] = False
+output_devices["Current"] = False
+
+input_devices.loc[sd.query_devices(kind= "input")["index"], "Current"] = True
+output_devices.loc[sd.query_devices(kind= "output")["index"], "Current"] = True
+
+input_devices = input_devices[["index", "name", "max_input_channels", "default_samplerate", "Current"]]
+output_devices = output_devices[["index", "name", "max_output_channels", "default_samplerate", "Current"]]
+
+input_df = pn.pane.DataFrame(input_devices, height=200, width=500, name="Input Devices")
+output_df = pn.pane.DataFrame(output_devices, height=200, width=500, name="Output Devices")
+input_textbox = pn.widgets.TextInput(name="Input Device Index", placeholder="Index")
+output_textbox = pn.widgets.TextInput(name="Output Device Index", placeholder="Index")
+
+input_set_button = pn.widgets.Button(name="Set Input Device", button_type="primary")
+output_set_button = pn.widgets.Button(name="Set Output Device", button_type="primary")
+
+device_text = pn.pane.Markdown("### Use the tables below to find device indices.", width=500)
+
+
+def update_device_info(event):
+    input_devices["Current"] = False
+    output_devices["Current"] = False
+
+    try:
+        sd.default.device = (int(input_textbox.value), int(output_textbox.value))
+    except:
+        pass
+
+    input_devices.loc[sd.query_devices(kind= "input")["index"], "Current"] = True
+    output_devices.loc[sd.query_devices(kind= "output")["index"], "Current"] = True
+
+    input_df.object = input_devices
+    output_df.object = output_devices
+
+input_set_button.on_click(update_device_info)
+output_set_button.on_click(update_device_info)
 
 recording_status = pn.pane.Markdown("### 🔴 **Not Recording**")
 record_button = pn.widgets.Button(name= 'Record', button_type = "primary")
@@ -561,6 +604,7 @@ export_scores.on_click(export_semantics)
 
 
 def session_destroyed(session_context):
+    stream = None
     cur.close()
     conn.close()
 
@@ -608,18 +652,24 @@ left  = pn.Column("## Video Display",
 
 right = pn.Column("## Live GPS Map",
                   map_pane,
-                  "## Add Commentary",
-                  pn.Row(record_button, stop_button, save_recording),
-                  recording_status,
-                  playback,
-                  pn.Row(audio_retrieval, audio_id_input),
-                  "## Added Audio",
-                  pn.Row(search_add_box, plot_added, clear_added, export_added),
-                  new_transcript_df
+                  "## All Audio Devices",
+                  device_text,
+                  input_df,
+                  pn.Row(input_textbox, input_set_button),
+                  output_df,
+                  pn.Row(output_textbox, output_set_button)
                   )
 
 pn.Column("# Newburgh Heights Dash GPS Sync",
           pn.Row(left, right, sizing_mode="stretch_width"),
+          "## Add Commentary",
+          pn.Row(record_button, stop_button, save_recording),
+          recording_status,
+          playback,
+          pn.Row(audio_retrieval, audio_id_input),
+          "## Added Audio",
+          pn.Row(search_add_box, plot_added, clear_added, export_added),
+          new_transcript_df,
           "## Semantic Search",
           pn.Row(query_og, export_scores),
           semantic_status,
