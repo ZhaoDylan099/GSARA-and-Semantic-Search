@@ -23,6 +23,7 @@ model_st = SentenceTransformer("all-MiniLM-L6-v2")
 VIDEO_URL = "https://ghhlab.case.edu/ghhlcore/svgmedia/newburgheights_dash_video.mp4"
 CSV_FILE  = "newburgheights_dash_video_gps.csv"
 NARRATIVE_FILE = "newburgheights_dash_video_narrative.csv"
+DB_URL = os.environ['DB_URL']
 
 TIME_COL = "media time"
 LAT_COL  = "latitude"
@@ -30,18 +31,20 @@ LON_COL  = "longitude"
 ZOOM_START = 15
 
 
-
-audio_buffer = []
-samplerate = 44100
-channels = 2
-dtype = np.float32
-
-# May differ between devices
 sd.default.device = (1, 3)
 print(sd.query_devices())
 
+audio_buffer = []
+samplerate = 44100
+channels = 1
+dtype = np.float32
+
+# May differ between devices
+
+
+
 # Adjust for your database configurations
-conn = psycopg2.connect('postgresql://dylan:spatialexplorer@ghhlibrary/svgdb')
+conn = psycopg2.connect(DB_URL)
 
 register_vector(conn)
 cur = conn.cursor()
@@ -362,8 +365,8 @@ def transcribe_audio():
 
 def audio_to_db(event):
 
-    sql = """ INSERT INTO recordings (time_s, audio, sample_rate, channels, transcript, embedding)  
-    VALUES (%s, %s, %s, %s, %s, %s) 
+    sql = """ INSERT INTO recordings (time_s, audio, sample_rate, channels, transcript)  
+    VALUES (%s, %s, %s, %s, %s) 
     RETURNING audioID; """
     
 
@@ -371,14 +374,14 @@ def audio_to_db(event):
         wav_bytes = f.read()
 
 
-    try:
 
+    try:
         recording_status.object = "### Saving Recording..."
 
         result = transcribe_audio()
         cur.execute(
             sql,
-            (round(video_pane.time), psycopg2.Binary(wav_bytes), samplerate, channels, result, model_st.encode(result))
+            (round(video_pane.time), psycopg2.Binary(wav_bytes), samplerate, channels, result)
         )
 
         record_id = cur.fetchone()[0]
@@ -392,7 +395,6 @@ def audio_to_db(event):
 
         recording_status.object = f"### ✅ Recording Saved with ID: {record_id}"
         
-
     except:
         conn.rollback()
         recording_status.object = "### ❌ Recording failed to Save"
@@ -670,6 +672,8 @@ pn.Column("# Newburgh Heights Dash GPS Sync",
           "## Added Audio",
           pn.Row(search_add_box, plot_added, clear_added, export_added),
           new_transcript_df,
+
+
           "## Semantic Search",
           pn.Row(query_og, export_scores),
           semantic_status,
